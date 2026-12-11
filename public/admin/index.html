@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrickLine Admin</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><img src="/icon.svg" alt=""><span id="bizName">TrickLine</span><em>Admin</em></div>
+  <nav id="nav">
+    <a data-page="overview">Overview</a>
+    <a data-page="numbers">Numbers</a>
+    <a data-page="clients">Clients</a>
+    <a data-page="activity">Activity</a>
+    <a data-page="settings">Settings</a>
+    <a data-page="test" id="testNav" hidden>Test tools</a>
+  </nav>
+  <div class="side-foot">
+    <span class="mode" id="mode"></span>
+    <button class="link" onclick="TL.logout()">Sign out</button>
+  </div>
+</aside>
+<main id="page"></main>
+<div class="modal-bg" id="modalBg" hidden><div class="modal" id="modal"></div></div>
+<script src="/common.js"></script>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

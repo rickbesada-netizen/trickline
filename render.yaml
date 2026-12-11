@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: trickline
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --omit=dev
+    startCommand: node --no-warnings server/index.js
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: PROVIDER
+        value: mock
+      - key: PUBLIC_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+    disk:
+      name: trickline-data
+      mountPath: /var/data
+      sizeGB: 1

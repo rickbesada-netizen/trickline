@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>TrickLine Phone</title>
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/phone/phone.css">
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar">
+      <span id="clock">9:41</span>
+      <span class="sb-right">
+        <svg viewBox="0 0 18 12" width="18"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+        <span class="carrier" id="carrier">TrickLine</span>
+        <svg viewBox="0 0 27 13" width="25"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="18" height="9" rx="2"/><rect x="24.5" y="4.5" width="2" height="4" rx="1" opacity=".5"/></svg>
+      </span>
+    </div>
+
+    <header class="topbar">
+      <button class="line-picker" id="linePicker" aria-label="Switch number">
+        <span class="dot"></span><span id="lineLabel">Loading…</span>
+        <svg viewBox="0 0 12 8" width="10"><path d="M1 1.5l5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <main id="view"></main>
+
+    <nav class="tabbar">
+      <button data-tab="recents"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>Recents</button>
+      <button data-tab="keypad"><svg viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="11" r="2"/><circle cx="12" cy="11" r="2"/><circle cx="18" cy="11" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="12" cy="17" r="2"/><circle cx="18" cy="17" r="2"/><circle cx="12" cy="22.5" r="1.5"/></g></svg>Keypad</button>
+      <button data-tab="messages"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H9l-5 4v-4a1 1 0 01-1-1V6a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Messages<i class="badge" id="msgBadge" hidden></i></button>
+      <button data-tab="account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Account</button>
+    </nav>
+
+    <!-- slide-over panel (conversation, store, etc.) -->
+    <section class="sheet" id="sheet" hidden></section>
+
+    <!-- call screens -->
+    <section class="callscreen" id="callscreen" hidden>
+      <div class="call-top">
+        <div class="avatar" id="callAvatar"></div>
+        <div class="call-peer" id="callPeer"></div>
+        <div class="call-state" id="callState"></div>
+      </div>
+      <div class="call-mid" id="callMid"></div>
+      <div class="call-actions" id="callActions"></div>
+    </section>
+  </div>
+</div>
+
+<div class="picker-menu" id="pickerMenu" hidden></div>
+
+<script src="/common.js"></script>
+<script src="/phone/phone.js"></script>
+</body>
+</html>
