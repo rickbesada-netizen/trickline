@@ -1,0 +1,30 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx --yes @yao-pkg/pkg@6 . --targets node22-win-x64 --output dist/TrickLine.exe
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TrickLine build ${{ github.run_number }}
+          body: |
+            Download **TrickLine.exe**, then double-click it. It opens in your browser.
+            Built from ${{ github.sha }}.
+          files: dist/TrickLine.exe
+          make_latest: true

@@ -5,7 +5,8 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node --no-warnings server/index.js",
-    "dev": "node --watch --no-warnings server/index.js"
+    "dev": "node --watch --no-warnings server/index.js",
+    "build:exe": "pkg . --targets node22-win-x64 --output dist/TrickLine.exe"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -16,5 +17,15 @@
   "engines": {
     "node": ">=22.5"
   },
-  "private": true
+  "private": true,
+  "bin": "server/index.js",
+  "pkg": {
+    "assets": [
+      "public/**/*",
+      "node_modules/@twilio/voice-sdk/dist/twilio.min.js"
+    ],
+    "scripts": [
+      "server/**/*.js"
+    ]
+  }
 }

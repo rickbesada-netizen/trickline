@@ -9,7 +9,18 @@ rent them to clients at your own price, and each client gets a phone app in thei
 - **Billing ledger**: monthly rent plus per-text and per-minute charges, recorded per client. You record payments (Stripe is the next step).
 - **Test mode**: runs with no Twilio account. Numbers are simulated, texts get an auto-reply, and you can ring a client from **Test tools**.
 
-## Run it locally (test mode)
+## Windows app (easiest)
+
+Download **TrickLine.exe** from the [latest release](../../releases/latest) and double-click it. You don't need to install anything.
+
+- It opens TrickLine in your browser. Keep the black window open while you use it, and close it to stop.
+- Your data is kept in `%LOCALAPPDATA%\TrickLine`. On first launch, the admin login is saved there as `admin-login.txt`.
+- To go live, put a `.env` file (see `.env.example`) in the same folder as `TrickLine.exe`.
+- Windows may show "Windows protected your PC" because the app isn't code-signed yet. Click **More info → Run anyway**.
+
+A new exe is built automatically every time code is pushed to `main`.
+
+## Run from source (test mode)
 
 Needs [Node.js 22.5+](https://nodejs.org).
 

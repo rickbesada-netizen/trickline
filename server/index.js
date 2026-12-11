@@ -3,8 +3,23 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
+// Hide Node's "SQLite is experimental" notice; it isn't useful to people running the app.
+const emitWarning = process.emitWarning;
+process.emitWarning = (w, ...rest) => {
+  if (String(w?.message || w).includes('SQLite is an experimental')) return;
+  return emitWarning.call(process, w, ...rest);
+};
+
+// Packaged Windows app: keep data in %LOCALAPPDATA%\TrickLine and read .env from beside the .exe.
+const IS_APP = Boolean(process.pkg);
+const APP_DIR = IS_APP ? path.dirname(process.execPath) : path.join(__dirname, '..');
+if (IS_APP && !process.env.DATA_DIR) {
+  const base = process.env.LOCALAPPDATA || process.env.APPDATA || require('os').homedir();
+  process.env.DATA_DIR = path.join(base, 'TrickLine');
+}
+
 // Minimal .env loader (no extra dependency).
-const envFile = path.join(__dirname, '..', '.env');
+const envFile = path.join(APP_DIR, '.env');
 if (fs.existsSync(envFile)) {
   for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
@@ -35,6 +50,12 @@ function bootstrap() {
     db.prepare("INSERT INTO users(email,name,password_hash,role,verified) VALUES (?,?,?,'admin',1)")
       .run(email, 'Admin', auth.hashPassword(password));
     console.log(`\n  Admin account created: ${email} / ${password}\n  (change it by setting ADMIN_PASSWORD before first run, or in the database)\n`);
+    // Also save it, so it isn't lost when the window is closed.
+    try {
+      const f = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'admin-login.txt');
+      fs.writeFileSync(f, `TrickLine admin login\nEmail: ${email}\nPassword: ${password}\n`);
+      console.log(`  Saved to ${f}\n`);
+    } catch { /* not critical */ }
   }
   // Demo data so mock mode has something to click on.
   if (provider.name === 'mock' && process.env.SEED_DEMO !== '0' && !db.prepare("SELECT 1 FROM users WHERE role='client'").get()) {
@@ -79,8 +100,10 @@ app.get('/api/session', (req, res) => res.json({ user: req.user || null }));
 app.use('/api/admin', auth.requireRole('admin'), require('./routes/admin')(provider));
 app.use('/api/client', auth.requireRole('client'), require('./routes/client')(provider));
 
-app.use('/vendor/twilio-voice.min.js', (_req, res) =>
-  res.sendFile(require.resolve('@twilio/voice-sdk/dist/twilio.min.js')));
+const VOICE_SDK = path.join(__dirname, '..', 'node_modules', '@twilio', 'voice-sdk', 'dist', 'twilio.min.js');
+app.get('/vendor/twilio-voice.min.js', (_req, res) => {
+  res.type('application/javascript').send(fs.readFileSync(VOICE_SDK));
+});
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
 app.use((err, _req, res, _next) => {
@@ -93,7 +116,29 @@ bootstrap();
 setInterval(core.runBillingCycle, 60 * 60 * 1000).unref();
 core.runBillingCycle();
 
-app.listen(PORT, () => {
+function openBrowser(url) {
+  const { exec } = require('child_process');
+  const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+  exec(cmd, () => {});
+}
+
+const server = app.listen(PORT, (err) => {
+  if (err) return; // handled by the 'error' listener below
   console.log(`  TrickLine running on ${PUBLIC_URL}  (provider: ${provider.name})`);
   console.log(`  Phone app: ${PUBLIC_URL}/phone   Admin: ${PUBLIC_URL}/admin\n`);
+  if (IS_APP) {
+    console.log('  Keep this window open while you use TrickLine. Close it to stop.\n');
+    openBrowser(`http://localhost:${PORT}/`);
+  }
+});
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE' && IS_APP) {
+    // Probably already running: just open it.
+    console.log(`  TrickLine is already running. Opening it in your browser...`);
+    openBrowser(`http://localhost:${PORT}/`);
+    setTimeout(() => process.exit(0), 1500);
+  } else {
+    console.error(err);
+    process.exit(1);
+  }
 });
