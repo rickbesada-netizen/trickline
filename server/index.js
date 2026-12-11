@@ -18,6 +18,28 @@ if (IS_APP && !process.env.DATA_DIR) {
   process.env.DATA_DIR = path.join(base, 'TrickLine');
 }
 
+// If the app crashes, keep the window open and save the error, so it doesn't just vanish.
+function fatal(err) {
+  const msg = `${new Date().toISOString()}\n${err && err.stack ? err.stack : String(err)}\n`;
+  console.error('\n  TrickLine could not start:\n\n  ' + String(err && err.message || err) + '\n');
+  try {
+    const dir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'error.log');
+    fs.appendFileSync(f, msg + '\n');
+    console.error(`  Details saved to ${f}\n`);
+  } catch { /* ignore */ }
+  if (IS_APP && process.stdin.isTTY !== false) {
+    console.error('  Press Enter to close this window.');
+    process.stdin.resume();
+    process.stdin.once('data', () => process.exit(1));
+  } else {
+    process.exit(1);
+  }
+}
+process.on('uncaughtException', fatal);
+process.on('unhandledRejection', fatal);
+
 // Minimal .env loader (no extra dependency).
 const envFile = path.join(APP_DIR, '.env');
 if (fs.existsSync(envFile)) {
@@ -34,8 +56,9 @@ const core = require('./core');
 const { createMockProvider } = require('./providers/mock');
 const { createTwilioProvider } = require('./providers/twilio');
 
-const PORT = +process.env.PORT || 3000;
-const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+const FIXED_PORT = Boolean(process.env.PORT);
+let PORT = +process.env.PORT || 3000;
+let PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const useTwilio = process.env.PROVIDER === 'twilio' && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN;
 const provider = useTwilio
   ? createTwilioProvider({ publicUrl: PUBLIC_URL })
@@ -96,6 +119,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 app.get('/api/session', (req, res) => res.json({ user: req.user || null }));
+app.get('/api/health', (_req, res) => res.json({ app: 'trickline' }));
 
 app.use('/api/admin', auth.requireRole('admin'), require('./routes/admin')(provider));
 app.use('/api/client', auth.requireRole('client'), require('./routes/client')(provider));
@@ -122,23 +146,40 @@ function openBrowser(url) {
   exec(cmd, () => {});
 }
 
-const server = app.listen(PORT, (err) => {
-  if (err) return; // handled by the 'error' listener below
-  console.log(`  TrickLine running on ${PUBLIC_URL}  (provider: ${provider.name})`);
-  console.log(`  Phone app: ${PUBLIC_URL}/phone   Admin: ${PUBLIC_URL}/admin\n`);
-  if (IS_APP) {
-    console.log('  Keep this window open while you use TrickLine. Close it to stop.\n');
-    openBrowser(`http://localhost:${PORT}/`);
-  }
-});
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE' && IS_APP) {
-    // Probably already running: just open it.
-    console.log(`  TrickLine is already running. Opening it in your browser...`);
-    openBrowser(`http://localhost:${PORT}/`);
-    setTimeout(() => process.exit(0), 1500);
-  } else {
-    console.error(err);
-    process.exit(1);
-  }
-});
+// Is TrickLine itself already answering on this port?
+async function isTrickLine(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    return (await r.json()).app === 'trickline';
+  } catch { return false; }
+}
+
+function start(port, triesLeft) {
+  const server = app.listen(port);
+  server.once('listening', () => {
+    PORT = port;
+    if (!process.env.PUBLIC_URL) PUBLIC_URL = `http://localhost:${port}`;
+    console.log(`  TrickLine running on ${PUBLIC_URL}  (provider: ${provider.name})`);
+    console.log(`  Phone app: ${PUBLIC_URL}/phone   Admin: ${PUBLIC_URL}/admin\n`);
+    if (IS_APP) {
+      console.log('  Keep this window open while you use TrickLine. Close it to stop.\n');
+      openBrowser(`http://localhost:${port}/`);
+    }
+  });
+  server.once('error', async (err) => {
+    if (err.code !== 'EADDRINUSE') return fatal(err);
+    if (await isTrickLine(port)) {
+      console.log('  TrickLine is already running. Opening it in your browser...');
+      openBrowser(`http://localhost:${port}/`);
+      setTimeout(() => process.exit(0), 2500);
+      return;
+    }
+    // Something else (another app) is using this port: try the next one.
+    if (!FIXED_PORT && triesLeft > 0) {
+      console.log(`  Port ${port} is busy (another app is using it). Trying ${port + 1}...`);
+      return start(port + 1, triesLeft - 1);
+    }
+    fatal(new Error(`Port ${port} is already being used by another app. Close that app, or set PORT=another number in a .env file next to TrickLine.exe.`));
+  });
+}
+start(PORT, 20);
