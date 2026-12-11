@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node --no-warnings server/index.js",
     "dev": "node --watch --no-warnings server/index.js",
-    "build:exe": "pkg . --targets node22-win-x64 --output dist/TrickLine.exe"
+    "build:exe": "node build/build-exe.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -27,5 +27,9 @@
     "scripts": [
       "server/**/*.js"
     ]
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.26.3",
+    "resedit": "^3.1.1"
   }
 }

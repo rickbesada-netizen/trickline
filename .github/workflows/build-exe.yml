@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx --yes @yao-pkg/pkg@6 . --targets node22-win-x64 --output dist/TrickLine.exe
+      - run: node build/build-exe.mjs
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
