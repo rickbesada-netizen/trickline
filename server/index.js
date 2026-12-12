@@ -195,11 +195,13 @@ function openBrowser(url) {
 }
 
 // Is TrickLine itself already answering on this port?
-async function isTrickLine(port) {
+// Is TrickLine already answering on this port? Returns its version ('old' if it's too old to say), or null.
+async function runningTrickLine(port) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    return (await r.json()).app === 'trickline';
-  } catch { return false; }
+    const h = await r.json();
+    return h.app === 'trickline' ? (h.version || 'old') : null;
+  } catch { return null; }
 }
 
 function start(port, triesLeft) {
@@ -216,7 +218,13 @@ function start(port, triesLeft) {
   });
   server.once('error', async (err) => {
     if (err.code !== 'EADDRINUSE') return fatal(err);
-    if (await isTrickLine(port)) {
+    const running = await runningTrickLine(port);
+    if (running && running !== updater.CURRENT) {
+      // A different (usually older) copy is still open: opening it would show the old version.
+      return fatal(new Error(`Another copy of TrickLine (version ${running === 'old' ? 'older' : running}) is still running. ` +
+        'Close its window, or end "TrickLine" in Task Manager (Ctrl+Shift+Esc), then open this one again.'));
+    }
+    if (running) {
       console.log('  TrickLine is already running. Opening it in your browser...');
       openBrowser(`http://localhost:${port}/`);
       setTimeout(() => process.exit(0), 2500);
