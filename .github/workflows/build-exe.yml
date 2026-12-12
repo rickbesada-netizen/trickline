@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: Set version
+        run: npm version 0.1.${{ github.run_number }} --no-git-tag-version --allow-same-version
       - run: node build/build-exe.mjs
       - name: Publish release
         uses: softprops/action-gh-release@v2

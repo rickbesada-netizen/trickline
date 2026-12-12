@@ -20,10 +20,11 @@
   </nav>
   <div class="side-foot">
     <span class="mode" id="mode"></span>
+    <span class="muted" id="version" style="font-size:12px"></span>
     <button class="link" onclick="TL.logout()">Sign out</button>
   </div>
 </aside>
-<main id="page"></main>
+<main><div class="update-bar" id="updateBar" hidden></div><div id="page"></div></main>
 <div class="modal-bg" id="modalBg" hidden><div class="modal" id="modal"></div></div>
 <script src="/common.js"></script>
 <script src="/admin/admin.js"></script>

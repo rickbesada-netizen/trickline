@@ -15,8 +15,8 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 
 // --no-bytecode: ship the code as plain JavaScript. Bytecode would have to be compiled by
 // running the Windows runtime, which isn't possible when building on Linux with a custom runtime.
-const runPkg = (env = {}) => execFileSync(pkgBin, ['.', '--targets', target, '--output', out,
-  '--no-bytecode', '--public-packages', '*', '--public'],
+const runPkg = (env = {}, extra = []) => execFileSync(pkgBin, ['.', '--targets', target, '--output', out,
+  '--no-bytecode', '--public-packages', '*', '--public', ...extra],
   { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
 const branded = path.join(root, 'build', '.node-win-x64-branded.exe');
 
@@ -68,7 +68,6 @@ if (!bases.length) throw new Error('Could not find the Windows Node runtime in '
 
 // 3. Rebuild on top of the branded runtime (PKG_NODE_PATH tells pkg to use our copy as-is).
 runPkg({ PKG_NODE_PATH: branded });
-fs.rmSync(branded, { force: true });
 
 // 4. Check the result actually carries the icon.
 const built = ResEdit.NtExecutable.from(fs.readFileSync(out), { ignoreCert: true });
@@ -81,4 +80,8 @@ const blob = fs.readFileSync(out);
 for (const marker of ['TrickLine could not start', 'recordInboundSms', 'TrickLine phone app']) {
   if (!blob.includes(marker)) throw new Error('Built exe is missing app code: ' + marker);
 }
-console.log(`Built ${path.relative(root, out)} (${(fs.statSync(out).size / 1e6).toFixed(1)} MB) with TrickLine icon`);
+
+// 5. Final build, compressed so the download is smaller.
+runPkg({ PKG_NODE_PATH: branded }, ['--compress', 'Brotli']);
+fs.rmSync(branded, { force: true });
+console.log(`Built ${path.relative(root, out)} v${version} (${(fs.statSync(out).size / 1e6).toFixed(1)} MB) with TrickLine icon`);

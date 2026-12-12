@@ -45,6 +45,7 @@
     $('#mode').classList.toggle('live', live);
     $('#testNav').hidden = live;
     go(location.hash.slice(1));
+    checkUpdate();
   }
 
   // ---------- overview ----------
@@ -262,7 +263,20 @@
         </div>
         <label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="sSelf" ${s.self_serve === '1' ? 'checked' : ''}> Let verified clients rent numbers themselves from the phone app</label>
         <div class="actions" style="margin-top:8px"><button class="btn primary" id="sSave">Save settings</button><button class="btn" id="sBill">Run billing now</button></div>
+      </div>
+      <div class="panel" style="padding:18px;max-width:640px"><h3 style="margin:0 0 8px;font-size:15px">Updates</h3>
+        <p class="muted" id="updState" style="margin:0 0 12px">Checking…</p>
+        <div class="actions"><button class="btn" id="updCheck">Check for updates</button><button class="btn primary" id="updInstall" hidden>Install update</button></div>
       </div>`;
+    const showUpd = (u) => {
+      if (!u) { $('#updState').textContent = 'Could not check for updates.'; return; }
+      $('#updState').textContent = u.error ? `You have version ${u.current}. ${u.error}`
+        : u.available ? `Version ${u.latest} is available (you have ${u.current}).` : `You're up to date (version ${u.current}).`;
+      $('#updInstall').hidden = !(u.available && u.canInstall);
+    };
+    showUpd(updateInfo || await checkUpdate());
+    $('#updCheck').addEventListener('click', act(async () => { showUpd(await checkUpdate()); }));
+    $('#updInstall').addEventListener('click', installUpdate);
     $('#sSave').addEventListener('click', act(async () => {
       settings = await api('/admin/settings', { method: 'PUT', body: {
         business_name: $('#sName').value.trim() || 'TrickLine', currency: $('#sCur').value,
@@ -275,6 +289,43 @@
       const r = await api('/admin/billing/run', { method: 'POST', body: {} });
       TL.toast(r.charged ? `Charged ${r.charged} rental(s)` : 'No rentals due right now');
     }));
+  }
+
+  // ---------- updates ----------
+  let updateInfo = null;
+  async function checkUpdate() {
+    try { updateInfo = await api('/admin/update'); } catch { return null; }
+    $('#version').textContent = 'Version ' + updateInfo.current;
+    const bar = $('#updateBar');
+    if (updateInfo.available) {
+      bar.innerHTML = `<div><b>TrickLine ${esc(updateInfo.latest)} is available.</b> You have ${esc(updateInfo.current)}.</div>
+        ${updateInfo.canInstall ? '<button class="btn primary" id="updNow">Install update</button>'
+          : `<a class="btn primary" href="${esc(updateInfo.url)}">Download</a>`}`;
+      bar.hidden = false;
+      $('#updNow')?.addEventListener('click', installUpdate);
+    } else bar.hidden = true;
+    return updateInfo;
+  }
+  async function installUpdate() {
+    if (!confirm(`Install TrickLine ${updateInfo.latest}? TrickLine will close for a few seconds and reopen by itself.`)) return;
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.innerHTML = '<div class="box"><div class="spinner"></div><h3 style="margin:0 0 6px">Updating TrickLine…</h3><p class="muted" id="updMsg">Downloading the new version. This can take a minute.</p></div>';
+    document.body.appendChild(ov);
+    try {
+      await api('/admin/update/install', { method: 'POST', body: {} });
+    } catch (e) { ov.remove(); TL.toast(e.message, 'error'); return; }
+    $('#updMsg').textContent = 'Installing and restarting. This page will reload when it\'s back.';
+    // Wait for the app to go down and come back on the new version.
+    const target = updateInfo.latest;
+    const t0 = Date.now();
+    const poll = setInterval(async () => {
+      try {
+        const h = await (await fetch('/api/health', { cache: 'no-store' })).json();
+        if (h.version === target) { clearInterval(poll); location.reload(); }
+      } catch { /* restarting */ }
+      if (Date.now() - t0 > 120000) { clearInterval(poll); $('#updMsg').textContent = 'This is taking longer than expected. Open TrickLine again from its icon.'; }
+    }, 2000);
   }
 
   // ---------- test tools (mock mode) ----------

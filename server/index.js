@@ -119,7 +119,10 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 app.get('/api/session', (req, res) => res.json({ user: req.user || null }));
-app.get('/api/health', (_req, res) => res.json({ app: 'trickline' }));
+const updater = require('./updater');
+app.get('/api/health', (_req, res) => res.json({ app: 'trickline', version: updater.CURRENT }));
+app.get('/api/admin/update', auth.requireRole('admin'), async (_req, res) => res.json(await updater.status()));
+app.post('/api/admin/update/install', auth.requireRole('admin'), async (_req, res) => res.json(await updater.install()));
 
 app.use('/api/admin', auth.requireRole('admin'), require('./routes/admin')(provider));
 app.use('/api/client', auth.requireRole('client'), require('./routes/client')(provider));
@@ -137,6 +140,7 @@ app.use((err, _req, res, _next) => {
 });
 
 bootstrap();
+if (IS_APP) updater.startAutoCheck();
 setInterval(core.runBillingCycle, 60 * 60 * 1000).unref();
 core.runBillingCycle();
 
@@ -159,7 +163,7 @@ function start(port, triesLeft) {
   server.once('listening', () => {
     PORT = port;
     if (!process.env.PUBLIC_URL) PUBLIC_URL = `http://localhost:${port}`;
-    console.log(`  TrickLine running on ${PUBLIC_URL}  (provider: ${provider.name})`);
+    console.log(`  TrickLine ${updater.CURRENT} running on ${PUBLIC_URL}  (provider: ${provider.name})`);
     console.log(`  Phone app: ${PUBLIC_URL}/phone   Admin: ${PUBLIC_URL}/admin\n`);
     if (IS_APP) {
       console.log('  Keep this window open while you use TrickLine. Close it to stop.\n');
