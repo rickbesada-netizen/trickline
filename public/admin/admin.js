@@ -261,6 +261,7 @@
           <label class="f">Outgoing text price<input id="sOut" value="${dollars(+s.sms_out_cents)}"></label>
           <label class="f">Incoming text price<input id="sIn" value="${dollars(+s.sms_in_cents)}"></label>
         </div>
+        <label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="sSignup" ${s.allow_signup === '1' ? 'checked' : ''}> Let new clients create their own account from the sign-in page</label>
         <label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="sSelf" ${s.self_serve === '1' ? 'checked' : ''}> Let verified clients rent numbers themselves from the phone app</label>
         <div class="actions" style="margin-top:8px"><button class="btn primary" id="sSave">Save settings</button><button class="btn" id="sBill">Run billing now</button></div>
       </div>
@@ -281,7 +282,7 @@
       settings = await api('/admin/settings', { method: 'PUT', body: {
         business_name: $('#sName').value.trim() || 'TrickLine', currency: $('#sCur').value,
         default_price_monthly_cents: toCents($('#sPrice').value), call_per_min_cents: toCents($('#sCall').value),
-        sms_out_cents: toCents($('#sOut').value), sms_in_cents: toCents($('#sIn').value), self_serve: $('#sSelf').checked ? '1' : '0' } });
+        sms_out_cents: toCents($('#sOut').value), sms_in_cents: toCents($('#sIn').value), self_serve: $('#sSelf').checked ? '1' : '0', allow_signup: $('#sSignup').checked ? '1' : '0' } });
       $('#bizName').textContent = settings.business_name;
       TL.toast('Settings saved');
     }));

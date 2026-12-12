@@ -14,7 +14,9 @@ rent them to clients at your own price, and each client gets a phone app in thei
 **[⬇ Download TrickLine.exe](https://github.com/rickbesada-netizen/trickline/releases/latest/download/TrickLine.exe)**, then double-click it. You don't need to install anything.
 
 - It opens TrickLine in your browser. Keep the black window open while you use it, and close it to stop.
-- Your data is kept in `%LOCALAPPDATA%\TrickLine`. On first launch, the admin login is saved there as `admin-login.txt`.
+- The first time it opens, it asks you to **create your admin account** (your name, email and password).
+- Clients can **create their own account** from the sign-in page. New accounts start unverified, and you verify them in Admin → Clients. You can turn sign-ups off in Settings.
+- Your data is kept in `%LOCALAPPDATA%\TrickLine`.
 - To go live, put a `.env` file (see `.env.example`) in the same folder as `TrickLine.exe`.
 - Windows may show "Windows protected your PC" because the app isn't code-signed yet. Click **More info → Run anyway**.
 
@@ -29,10 +31,9 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. The first start prints an admin login and creates a demo client:
+Open http://localhost:3000. The first visit asks you to create your admin account. (On a server, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` instead; setup is only offered on the computer TrickLine runs on.)
 
-- Admin: `admin@trickline.local` / the password printed in the terminal (or set `ADMIN_PASSWORD` in `.env` before the first start)
-- Demo client: `demo@trickline.local` / `demo12345`
+Test mode also creates a demo client: `demo@trickline.local` / `demo12345`.
 
 ## Go live with Twilio
 

@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS ledger (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
+// Migrations for databases created by older versions.
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('last_login_at')) db.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT');
+
 const DEFAULT_SETTINGS = {
   business_name: 'TrickLine',
   currency: 'AUD',
@@ -86,6 +90,7 @@ const DEFAULT_SETTINGS = {
   sms_in_cents: '2',
   call_per_min_cents: '12',
   self_serve: '1',          // clients can rent numbers themselves (verified clients only)
+  allow_signup: '1',        // anyone can create a client account from the sign-in page
 };
 const insSetting = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);

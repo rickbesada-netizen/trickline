@@ -66,19 +66,14 @@ const provider = useTwilio
 
 // ---------- first-run setup ----------
 function bootstrap() {
+  // An admin is only created automatically when ADMIN_PASSWORD is set (e.g. on a server).
+  // Otherwise the first visit to the sign-in page asks you to create one.
   const hasAdmin = db.prepare("SELECT 1 FROM users WHERE role='admin'").get();
-  if (!hasAdmin) {
+  if (!hasAdmin && process.env.ADMIN_PASSWORD) {
     const email = (process.env.ADMIN_EMAIL || 'admin@trickline.local').toLowerCase();
-    const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
     db.prepare("INSERT INTO users(email,name,password_hash,role,verified) VALUES (?,?,?,'admin',1)")
-      .run(email, 'Admin', auth.hashPassword(password));
-    console.log(`\n  Admin account created: ${email} / ${password}\n  (change it by setting ADMIN_PASSWORD before first run, or in the database)\n`);
-    // Also save it, so it isn't lost when the window is closed.
-    try {
-      const f = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'admin-login.txt');
-      fs.writeFileSync(f, `TrickLine admin login\nEmail: ${email}\nPassword: ${password}\n`);
-      console.log(`  Saved to ${f}\n`);
-    } catch { /* not critical */ }
+      .run(email, 'Admin', auth.hashPassword(process.env.ADMIN_PASSWORD));
+    console.log(`\n  Admin account created: ${email}\n`);
   }
   // Demo data so mock mode has something to click on.
   if (provider.name === 'mock' && process.env.SEED_DEMO !== '0' && !db.prepare("SELECT 1 FROM users WHERE role='client'").get()) {
@@ -105,13 +100,62 @@ app.use('/webhooks', require('./routes/webhooks')(provider));
 
 app.use('/api', express.json({ limit: '100kb' }), auth.loadUser, auth.requireJson);
 
+// ---------- first-run setup & sign-up ----------
+const isLocal = (req) => {
+  const ip = String(req.socket.remoteAddress || '');
+  return !req.headers['x-forwarded-for'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+};
+// Setup is offered on this computer only, while there's no admin yet, or the admin has never signed in.
+function setupTarget() {
+  if (process.env.ADMIN_PASSWORD) return null; // admin is configured in .env, no setup needed
+  const admins = db.prepare("SELECT id,last_login_at FROM users WHERE role='admin'").all();
+  if (!admins.length) return { create: true };
+  if (admins.length === 1 && !admins[0].last_login_at) return { replaceId: admins[0].id };
+  return null;
+}
+app.get('/api/setup', (req, res) => {
+  const s = require('./db').getSettings();
+  res.json({ needed: Boolean(setupTarget()) && isLocal(req), signup: s.allow_signup === '1', business: s.business_name });
+});
+function validateAccount({ name, email, password }) {
+  name = String(name || '').trim(); email = String(email || '').toLowerCase().trim(); password = String(password || '');
+  if (!name) throw core.httpError(400, 'Enter your name');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw core.httpError(400, 'Enter a valid email address');
+  if (password.length < 8) throw core.httpError(400, 'Password must be at least 8 characters');
+  return { name, email, password };
+}
+function signIn(req, res, userId, role) {
+  db.prepare("UPDATE users SET last_login_at=datetime('now') WHERE id=?").run(userId);
+  auth.setSessionCookie(req, res, auth.createSession(userId));
+  res.json({ role });
+}
+app.post('/api/setup', (req, res) => {
+  const t = setupTarget();
+  if (!t || !isLocal(req)) throw core.httpError(403, 'Setup is already done. Sign in instead.');
+  const { name, email, password } = validateAccount(req.body || {});
+  const clash = db.prepare('SELECT id FROM users WHERE email=?').get(email);
+  if (clash && clash.id !== t.replaceId) throw core.httpError(409, 'That email is already used by another account');
+  let id = t.replaceId;
+  if (id) db.prepare('UPDATE users SET name=?, email=?, password_hash=? WHERE id=?').run(name, email, auth.hashPassword(password), id);
+  else id = Number(db.prepare("INSERT INTO users(email,name,password_hash,role,verified) VALUES (?,?,?,'admin',1)").run(email, name, auth.hashPassword(password)).lastInsertRowid);
+  signIn(req, res, id, 'admin');
+});
+app.post('/api/signup', (req, res) => {
+  if (require('./db').getSettings().allow_signup !== '1') throw core.httpError(403, 'Sign-ups are closed. Contact us for an account.');
+  const { name, email, password } = validateAccount(req.body || {});
+  const company = String(req.body?.company || '').trim() || null;
+  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw core.httpError(409, 'An account with that email already exists. Sign in instead.');
+  const id = Number(db.prepare("INSERT INTO users(email,name,company,password_hash,role) VALUES (?,?,?,?, 'client')")
+    .run(email, name, company, auth.hashPassword(password)).lastInsertRowid);
+  signIn(req, res, id, 'client');
+});
+
 app.post('/api/login', (req, res) => {
   const { email, password } = req.body || {};
   const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase().trim());
   if (!u || !auth.checkPassword(String(password || ''), u.password_hash)) return res.status(401).json({ error: 'Wrong email or password' });
   if (u.suspended) return res.status(403).json({ error: 'This account is suspended' });
-  auth.setSessionCookie(req, res, auth.createSession(u.id));
-  res.json({ role: u.role });
+  signIn(req, res, u.id, u.role);
 });
 app.post('/api/logout', (req, res) => {
   if (req.sessionToken) auth.destroySession(req.sessionToken);

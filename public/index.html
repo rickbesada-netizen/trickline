@@ -10,46 +10,98 @@
 <style>
   :root { color-scheme: dark; --bg:#0b0d12; --card:#151821; --line:#252a36; --text:#eef1f7; --muted:#8b93a7; --accent:#3ddc97; }
   * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(1200px 600px at 50% -10%, #1a2a24 0%, var(--bg) 60%); color:var(--text); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
-  .card { width:min(380px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:20px; padding:32px 28px; box-shadow:0 30px 80px rgba(0,0,0,.45); }
+  [hidden] { display: none !important; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(1200px 600px at 50% -10%, #1a2a24 0%, var(--bg) 60%); color:var(--text); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; padding: 20px 0; }
+  .card { width:min(400px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:20px; padding:32px 28px; box-shadow:0 30px 80px rgba(0,0,0,.45); }
   .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:20px; letter-spacing:-.01em; margin-bottom:6px; }
   .brand img { width:34px; height:34px; }
-  p.sub { color:var(--muted); margin:0 0 24px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  .tag { display:inline-block; font-size:12px; font-weight:700; color:var(--accent); background:#173b2c; padding:3px 9px; border-radius:99px; margin-bottom:10px; }
   label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  label small { color:#5f6779; }
   input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:#0f1218; color:var(--text); font-size:15px; outline:none; }
   input:focus { border-color:var(--accent); }
-  button { width:100%; margin-top:22px; padding:13px; border:0; border-radius:12px; background:var(--accent); color:#062016; font-weight:700; font-size:15px; cursor:pointer; }
-  button:disabled { opacity:.6; }
+  button.main { width:100%; margin-top:22px; padding:13px; border:0; border-radius:12px; background:var(--accent); color:#062016; font-weight:700; font-size:15px; cursor:pointer; }
+  button.main:disabled { opacity:.6; }
   .err { color:#ff6b6b; font-size:14px; min-height:20px; margin-top:12px; }
+  .switch { text-align:center; color:var(--muted); font-size:14px; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+  .switch a { color:var(--accent); cursor:pointer; text-decoration:none; font-weight:600; }
 </style>
 </head>
 <body>
-  <form class="card" id="f">
-    <div class="brand"><img src="/icon.svg" alt=""> TrickLine</div>
-    <p class="sub">Sign in to your phone line</p>
+  <form class="card" id="f" novalidate>
+    <div class="brand"><img src="/icon.svg" alt=""> <span id="biz">TrickLine</span></div>
+
+    <div id="setupHead" hidden><span class="tag">First-time setup</span>
+      <p class="sub">Create your admin account. You'll use it to manage numbers, clients and billing.</p></div>
+    <p class="sub" id="signinHead">Sign in to your phone line</p>
+    <p class="sub" id="signupHead" hidden>Create your account to get a phone number</p>
+
+    <div id="nameRow" hidden><label for="name">Your name</label><input id="name" autocomplete="name"></div>
+    <div id="companyRow" hidden><label for="company">Business name <small>(optional)</small></label><input id="company" autocomplete="organization"></div>
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="username" required>
-    <label for="password">Password</label>
+    <label for="password">Password <small id="pwHint" hidden>(at least 8 characters)</small></label>
     <input id="password" type="password" autocomplete="current-password" required>
-    <button id="go">Sign in</button>
+    <div id="confirmRow" hidden><label for="password2">Confirm password</label><input id="password2" type="password" autocomplete="new-password"></div>
+
+    <button class="main" id="go">Sign in</button>
     <div class="err" id="err"></div>
+
+    <div class="switch" id="toSignup" hidden>New here? <a id="aSignup">Create an account</a></div>
+    <div class="switch" id="toSignin" hidden>Already have an account? <a id="aSignin">Sign in</a></div>
   </form>
-<script src="/common.js"></script>
 <script>
+  const $ = (id) => document.getElementById(id);
   const next = new URLSearchParams(location.search).get('next');
   const go = (role) => location.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : role === 'admin' ? '/admin' : '/phone');
-  fetch('/api/session').then(r => r.json()).then(s => { if (s.user) go(s.user.role); });
-  document.getElementById('f').addEventListener('submit', async (e) => {
+  let mode = 'signin', canSignup = false;
+
+  function setMode(m) {
+    mode = m;
+    $('setupHead').hidden = m !== 'setup';
+    $('signinHead').hidden = m !== 'signin';
+    $('signupHead').hidden = m !== 'signup';
+    $('nameRow').hidden = m === 'signin';
+    $('companyRow').hidden = m !== 'signup';
+    $('confirmRow').hidden = m === 'signin';
+    $('pwHint').hidden = m === 'signin';
+    $('password').autocomplete = m === 'signin' ? 'current-password' : 'new-password';
+    $('go').textContent = m === 'setup' ? 'Create admin account' : m === 'signup' ? 'Create account' : 'Sign in';
+    $('toSignup').hidden = !(m === 'signin' && canSignup);
+    $('toSignin').hidden = m !== 'signup';
+    $('err').textContent = '';
+    (m === 'signin' ? $('email') : $('name')).focus();
+  }
+  $('aSignup').onclick = () => setMode('signup');
+  $('aSignin').onclick = () => setMode('signin');
+
+  (async () => {
+    const s = await fetch('/api/session').then(r => r.json()).catch(() => ({}));
+    if (s.user) return go(s.user.role);
+    const st = await fetch('/api/setup').then(r => r.json()).catch(() => ({}));
+    canSignup = Boolean(st.signup);
+    if (st.business) { $('biz').textContent = st.business; document.title = st.business + ' — Sign in'; }
+    setMode(st.needed ? 'setup' : new URLSearchParams(location.search).has('signup') && canSignup ? 'signup' : 'signin');
+  })();
+
+  $('f').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = document.getElementById('go'); btn.disabled = true;
-    document.getElementById('err').textContent = '';
+    const err = $('err'); err.textContent = '';
+    if (mode !== 'signin') {
+      if (!$('name').value.trim()) { err.textContent = 'Enter your name'; return; }
+      if ($('password').value.length < 8) { err.textContent = 'Password must be at least 8 characters'; return; }
+      if ($('password').value !== $('password2').value) { err.textContent = "Passwords don't match"; return; }
+    }
+    const btn = $('go'); btn.disabled = true;
+    const url = mode === 'setup' ? '/api/setup' : mode === 'signup' ? '/api/signup' : '/api/login';
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.value, password: password.value }) });
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: $('name').value, company: $('company').value, email: $('email').value, password: $('password').value }) });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
+      if (!r.ok) throw new Error(d.error || 'Something went wrong');
       go(d.role);
-    } catch (err) { document.getElementById('err').textContent = err.message; btn.disabled = false; }
+    } catch (e2) { err.textContent = e2.message; btn.disabled = false; }
   });
 </script>
 </body>
