@@ -235,7 +235,7 @@
         <div class="kv"><span>Name</span><span>${esc(me.user.name)}</span></div>
         <div class="kv"><span>Email</span><span>${esc(me.user.email)}</span></div>
         <div class="kv"><span>Status</span><span>${me.user.verified ? '<span class="pill ok">Verified</span>' : '<span class="pill warn">Pending verification</span>'}</span></div>
-        <div style="margin-top:12px">${me.business.selfServe ? '<button class="btn primary" id="getNum">Get another number</button>' : ''}
+        <div style="margin-top:12px">${me.business.selfServe ? `<button class="btn primary" id="getNum">${me.numbers.length ? 'Get another number' : 'Get a number'}</button>` : ''}
         <button class="btn danger" id="logout">Sign out</button></div></div>
       ${me.provider === 'mock' ? '<p class="row-sub" style="text-align:center;padding:0 20px 20px">Test mode: numbers are simulated and no real calls or texts are sent.</p>' : ''}`;
     $('#getNum')?.addEventListener('click', openStore);
@@ -416,21 +416,35 @@
     } catch (e) { TL.toast(e.message, 'error'); endCallUI('Call failed'); }
   }
 
-  // ---------- live events ----------
+  // ---------- live updates (asks for anything new every few seconds while open) ----------
   function connectEvents() {
-    const es = new EventSource('/api/client/events');
-    es.addEventListener('message', (e) => {
-      const m = JSON.parse(e.data);
-      if (m.number_id !== state.numberId) { TL.toast(`New message on another line from ${fmt(m.peer)}`); return; }
-      if (state.threadPeer === m.peer) loadBubbles();
-      else { refreshUnread(); TL.toast(`${fmt(m.peer)}: ${m.body.slice(0, 80)}`); if (state.tab === 'messages' && sheet.hidden) renderThreads(); }
-    });
-    es.addEventListener('incoming_call', (e) => {
-      if (state.me.browserCalling) return; // Twilio device handles live calls
-      handleMockIncoming(JSON.parse(e.data));
-    });
-    es.addEventListener('call', () => { if (state.tab === 'recents') renderRecents(); });
-    es.onerror = () => { /* EventSource reconnects automatically */ };
+    let cursor = null, timer = null, busy = false;
+    const poll = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const q = cursor ? `?m=${cursor.m}&c=${cursor.c}` : '';
+        const r = await api('/client/updates' + q);
+        if (cursor) {
+          for (const m of r.messages) onMessage(m);
+          for (const c of r.calls) onCall(c);
+        }
+        cursor = r.cursor;
+      } catch { /* offline for a moment: try again next time */ }
+      busy = false;
+    };
+    poll();
+    timer = setInterval(poll, 4000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  }
+  function onMessage(m) {
+    if (m.number_id !== state.numberId) { TL.toast(`New message on another line from ${fmt(m.peer)}`); return; }
+    if (state.threadPeer === m.peer) loadBubbles();
+    else { refreshUnread(); TL.toast(`${fmt(m.peer)}: ${m.body.slice(0, 80)}`); if (state.tab === 'messages' && sheet.hidden) renderThreads(); }
+  }
+  function onCall(c) {
+    if (c.direction === 'in' && c.status === 'ringing' && !state.me.browserCalling) handleMockIncoming(c);
+    else if (state.tab === 'recents') renderRecents();
   }
 
   boot();

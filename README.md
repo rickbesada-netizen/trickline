@@ -9,6 +9,19 @@ rent them to clients at your own price, and each client gets a phone app in thei
 - **Billing ledger**: monthly rent plus per-text and per-minute charges, recorded per client. You record payments (Stripe is the next step).
 - **Test mode**: runs with no Twilio account. Numbers are simulated, texts get an auto-reply, and you can ring a client from **Test tools**.
 
+## How it's hosted (free)
+
+TrickLine runs online for free, with no PC needing to stay on:
+
+- **Website** (`public/`) on **Netlify**. `netlify.toml` forwards `/api/*` and `/webhooks/*` to the backend, so the browser and Twilio only ever see one address.
+- **Backend** (`supabase/functions/trickline/`) is a **Supabase Edge Function** (Deno). It handles sign-in, the admin and phone-app APIs, billing and Twilio webhooks, and talks to Twilio over its REST API.
+- **Database:** Supabase Postgres, in a private `tl` schema (`supabase/migrations/`) that Supabase's public API can't reach.
+- **First admin:** the sign-in page asks for a **setup code**, stored as the `SETUP_CODE` secret on the function, so nobody else can claim the site.
+
+**Android / iPhone:** open the site in Chrome (or Safari) and choose **Install app** / **Add to Home Screen**. It opens full-screen with its own icon.
+
+The older Windows desktop edition (`server/`, `build/`) is kept for reference but is no longer built or updated.
+
 ## Windows app (easiest)
 
 **[⬇ Download TrickLine.exe](https://github.com/rickbesada-netizen/trickline/releases/latest/download/TrickLine.exe)**, then double-click it. You don't need to install anything.

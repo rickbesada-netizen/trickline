@@ -40,7 +40,11 @@ const TL = {
   },
 
   // SQLite stores UTC "YYYY-MM-DD HH:MM:SS".
-  date(s) { return s ? new Date(String(s).replace(' ', 'T') + 'Z') : null; },
+  date(s) {
+    if (!s) return null;
+    const t = String(s);
+    return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t.replace(' ', 'T') + 'Z');
+  },
   when(s) {
     const d = TL.date(s); if (!d) return '';
     const now = new Date();
