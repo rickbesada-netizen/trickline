@@ -89,6 +89,8 @@ function unassignNumber(numberId) {
 function recordInboundSms({ to, from, body, sid }) {
   const n = db.prepare(`SELECT * FROM numbers WHERE e164=? AND status!='released'`).get(to);
   if (!n) return null;
+  // The same text can arrive by webhook and by the catch-up check; keep one copy.
+  if (sid && db.prepare('SELECT 1 FROM messages WHERE provider_sid=?').get(sid)) return null;
   const r = db.prepare(`INSERT INTO messages(number_id,direction,peer,body,status,provider_sid) VALUES (?,?,?,?,?,?)`)
     .run(n.id, 'in', from, body || '', 'received', sid || null);
   const msg = db.prepare('SELECT * FROM messages WHERE id=?').get(r.lastInsertRowid);
@@ -101,6 +103,11 @@ function recordInboundSms({ to, from, body, sid }) {
 
 async function sendSms(provider, user, numberId, toRaw, body) {
   const n = ownedNumber(user, numberId);
+  if (n.provider !== provider.name) {
+    throw httpError(400, n.provider === 'mock'
+      ? "This is a test number from test mode, so it can't send real texts. Use a real number."
+      : 'This number belongs to a different phone service than the one connected now.');
+  }
   const to = normalize(toRaw, n.country);
   if (!to) throw httpError(400, 'That phone number doesn\'t look right');
   body = String(body || '').trim();

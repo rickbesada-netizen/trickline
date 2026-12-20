@@ -37,16 +37,19 @@ Test mode also creates a demo client: `demo@trickline.local` / `demo12345`.
 
 ## Go live with Twilio
 
-1. Create a Twilio account and upgrade it (trial accounts can't buy most numbers).
-2. **Australian numbers need a Regulatory Bundle.** In the Twilio Console, go to *Phone Numbers → Regulatory Compliance*, create a bundle for AU mobile (and/or local) numbers with your business ID and address, and wait for approval. Put the bundle SID and address SID in `.env`.
-3. For browser calling, create:
-   - an **API Key** (Console → Account → API keys), and
-   - a **TwiML App** with Voice Request URL `https://YOUR-DOMAIN/webhooks/twilio/voice/outgoing` (HTTP POST).
-4. Copy `.env.example` to `.env`, fill it in, and set `PROVIDER=twilio`.
-5. Deploy somewhere with a public HTTPS address (see below). Twilio needs to reach `/webhooks/...`.
-   `PUBLIC_URL` must be exactly that address, because webhook signatures are checked against it.
+1. Create a Twilio account, upgrade it, and add credit.
+2. In the Twilio Console, create an **Australian regulatory bundle** (Phone Numbers → Regulatory Compliance → Bundles: Australia, Mobile, Business) and submit it. Approval usually takes up to 3 business days.
+3. In TrickLine, open **Admin → Settings → Phone service**, paste your **Account SID** and **Auth Token** (Twilio Console home page → Account Info), and click **Connect Twilio**.
 
-Numbers bought from the admin panel are automatically pointed at your webhooks.
+TrickLine then sets up everything else itself:
+- creates the API key and calling app it needs for calls from the phone app,
+- finds your approved Australian bundle and address (click **Check approval again** while it's pending),
+- opens a secure **built-in tunnel** (Cloudflare quick tunnel) so Twilio can reach TrickLine on your PC, and points your numbers at it every time it starts,
+- collects texts that arrived while TrickLine was closed.
+
+The built-in tunnel only works while TrickLine is open. For an always-on service, host TrickLine (see below) and set its address with **Use my own address**. Numbers bought in the Twilio Console can be added with **Import numbers from Twilio**, and **Remove test data** clears the simulated numbers and demo client.
+
+Servers can still use `.env` (`PROVIDER=twilio` plus the `TWILIO_*` keys and `PUBLIC_URL`) instead of the Settings page.
 
 ## Deploying
 

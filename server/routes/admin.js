@@ -82,7 +82,7 @@ module.exports = function adminRoutes(provider) {
     const { e164, country = 'AU', type = 'mobile', locality } = req.body || {};
     if (!/^\+\d{6,15}$/.test(e164 || '')) throw core.httpError(400, 'Invalid number');
     if (db.prepare('SELECT 1 FROM numbers WHERE e164=? AND status!=\'released\'').get(e164)) throw core.httpError(409, 'You already own that number');
-    const { sid } = await provider.buy(e164);
+    const { sid } = await provider.buy(e164, country);
     const s = getSettings();
     db.prepare('DELETE FROM numbers WHERE e164=? AND status=\'released\'').run(e164);
     const info = db.prepare(`INSERT INTO numbers(e164,country,locality,type,provider,provider_sid,cost_monthly_cents,price_monthly_cents)
@@ -117,6 +117,17 @@ module.exports = function adminRoutes(provider) {
       calls: db.prepare(`SELECT c.*, n.e164 FROM calls c JOIN numbers n ON n.id=c.number_id ORDER BY c.id DESC LIMIT 50`).all(),
     });
   });
+
+  // ----- phone service (test mode / Twilio) -----
+  const live = require('../live');
+  r.get('/live', (_req, res) => res.json(live.status()));
+  r.post('/live/connect', async (req, res) => res.json(await live.connect(req.body || {})));
+  r.post('/live/disconnect', (_req, res) => res.json(live.disconnect()));
+  r.post('/live/recheck', async (_req, res) => res.json(await live.recheck()));
+  r.post('/live/public-url', (req, res) => res.json(live.setPublicUrl(req.body?.url)));
+  r.post('/live/import', async (_req, res) => res.json(await live.importNumbers()));
+  r.post('/live/sync', async (_req, res) => res.json({ added: await live.syncInbound() }));
+  r.post('/live/clear-test-data', (_req, res) => res.json(live.clearTestData()));
 
   // ----- settings -----
   r.get('/settings', (_req, res) => res.json(getSettings()));

@@ -35,15 +35,19 @@
     PAGES[p]().catch((err) => { page.innerHTML = `<p class="muted">${esc(err.message)}</p>`; });
   }
 
+  function showMode(providerName) {
+    const live = providerName !== 'mock';
+    $('#mode').textContent = live ? 'Live · Twilio' : 'Test mode (simulated)';
+    $('#mode').classList.toggle('live', live);
+    $('#testNav').hidden = live;
+  }
+
   async function boot() {
     const s = await api('/session');
     if (!s.user || s.user.role !== 'admin') { location.href = '/?next=/admin'; return; }
     [settings, overview] = await Promise.all([api('/admin/settings'), api('/admin/overview')]);
     $('#bizName').textContent = settings.business_name;
-    const live = overview.provider !== 'mock';
-    $('#mode').textContent = live ? `Live · ${overview.provider}` : 'Test mode (simulated)';
-    $('#mode').classList.toggle('live', live);
-    $('#testNav').hidden = live;
+    showMode(overview.provider);
     go(location.hash.slice(1));
     checkUpdate();
   }
@@ -54,7 +58,7 @@
     const o = overview;
     const margin = o.monthlyRevenueCents - o.monthlyCostCents;
     page.innerHTML = `<h1>Overview</h1><p class="lead">Your number rental business at a glance.</p>
-      ${o.provider === 'mock' ? `<div class="note"><b>You're in test mode.</b> Numbers are simulated and nothing is charged by a provider. Add your Twilio keys to <span class="mono">.env</span> and set <span class="mono">PROVIDER=twilio</span> to go live.</div>` : ''}
+      ${o.provider === 'mock' ? `<div class="note"><b>You're in test mode.</b> Numbers are simulated and nothing is charged by a provider. To use real numbers, connect your Twilio account in <a href="#settings" style="color:var(--accent)">Settings → Phone service</a>.</div>` : ''}
       <div class="stats">
         <div class="stat"><span>Monthly rental revenue</span><b>${money(o.monthlyRevenueCents)}</b></div>
         <div class="stat"><span>Monthly number cost</span><b>${money(o.monthlyCostCents)}</b></div>
@@ -248,10 +252,90 @@
   }
 
   // ---------- settings ----------
+  // ---------- phone service (connect Twilio) ----------
+  function phoneServiceHtml(st) {
+    const pill = (ok, yes, no, warn) => `<span class="pill ${ok ? 'ok' : warn ? 'warn' : 'bad'}">${ok ? yes : no}</span>`;
+    const tunnel = st.tunnel || {};
+    const addr = st.customUrl ? `<span class="mono">${esc(st.customUrl)}</span> (your own address)`
+      : tunnel.status === 'on' ? `<span class="mono">${esc(tunnel.url)}</span> (built-in tunnel from this PC)`
+      : tunnel.status === 'downloading' ? 'Setting up the tunnel (first time only, about 30 seconds)…'
+      : tunnel.status === 'starting' || tunnel.status === 'restarting' ? 'Starting the tunnel…'
+      : tunnel.status === 'error' ? `<span style="color:var(--red)">${esc(tunnel.error)}</span>` : '—';
+    const bundleText = {
+      approved: pill(true, 'Approved'),
+      pending: pill(false, '', 'Waiting for Twilio to approve', true) + '<div class="muted" style="margin-top:4px">Usually up to 3 business days. Click Check again later.</div>',
+      draft: pill(false, '', 'Started but not submitted', true) + '<div class="muted" style="margin-top:4px">Finish it in the Twilio Console: Phone Numbers → Regulatory Compliance → Bundles.</div>',
+      rejected: pill(false, '', 'Rejected') + '<div class="muted" style="margin-top:4px">Open the bundle in the Twilio Console to see why, fix it and resubmit.</div>',
+      none: pill(false, '', 'Not created yet', true) + '<div class="muted" style="margin-top:4px">Create one in the Twilio Console: Phone Numbers → Regulatory Compliance → Bundles (Australia, Mobile, Business).</div>',
+      unknown: pill(false, '', "Couldn't check", true),
+    }[st.bundle?.status || 'none'];
+    const test = st.testData || {};
+    const testNote = (test.numbers || test.demoClient)
+      ? `<div class="note" style="margin-top:14px">Test data is still here: ${test.numbers} simulated number(s)${test.demoClient ? ' and the demo client' : ''}.
+          <button class="btn sm" id="psClear" style="margin-left:6px">Remove test data</button></div>` : '';
+    if (!st.live) {
+      return `<h3 style="margin:0 0 6px;font-size:15px">Phone service</h3>
+        <p class="muted" style="margin:0 0 14px">You're in <b>test mode</b>. Connect your Twilio account to buy real numbers and make real calls and texts.
+        Find both keys on the home page of the <a href="https://console.twilio.com" target="_blank" rel="noopener" style="color:var(--accent)">Twilio Console</a>, under <b>Account Info</b>.</p>
+        <div class="grid2"><label class="f">Account SID<input id="psSid" placeholder="AC…" autocomplete="off" spellcheck="false"></label>
+        <label class="f">Auth Token<input id="psToken" type="password" placeholder="32 characters" autocomplete="off"></label></div>
+        <button class="btn primary" id="psConnect">Connect Twilio</button>${testNote}`;
+    }
+    return `<h3 style="margin:0 0 6px;font-size:15px">Phone service ${pill(true, 'Live')}</h3>
+      <table style="margin:6px 0 12px">
+        <tr><td class="muted">Twilio account</td><td>${esc(st.account?.name || st.account?.sid || '')}
+          ${st.account?.type === 'Trial' ? ' ' + pill(false, '', 'Trial: upgrade it to buy numbers', true) : ''}</td></tr>
+        <tr><td class="muted">Australian approval</td><td>${bundleText}</td></tr>
+        <tr><td class="muted">Calling from the app</td><td>${st.calling ? pill(true, 'Ready') : pill(false, '', 'Not set up', true)}</td></tr>
+        <tr><td class="muted">Public address</td><td>${addr}</td></tr>
+      </table>
+      <p class="muted" style="margin:0 0 12px">${st.customUrl ? '' : 'The built-in tunnel only works while TrickLine is open on this PC. Texts that arrive while it\'s closed are collected next time you open it. Calls made to your numbers while it\'s closed won\'t ring.'}</p>
+      <div class="actions">
+        <button class="btn" id="psRecheck">Check approval again</button>
+        <button class="btn" id="psImport">Import numbers from Twilio</button>
+        <button class="btn" id="psUrl">${st.customUrl ? 'Change public address' : 'Use my own address'}</button>
+        ${st.fromEnv ? '' : '<button class="btn danger" id="psDisconnect">Disconnect</button>'}
+      </div>${testNote}`;
+  }
+  async function renderPhoneService() {
+    const box = $('#phoneService'); if (!box) return;
+    const st = await api('/admin/live');
+    box.innerHTML = phoneServiceHtml(st);
+    showMode(st.provider);
+    const after = async (p) => { const r = await p; await renderPhoneService(); return r; };
+    $('#psConnect')?.addEventListener('click', act(async () => {
+      $('#psConnect').textContent = 'Connecting…';
+      await after(api('/admin/live/connect', { method: 'POST', body: { accountSid: $('#psSid').value, authToken: $('#psToken').value } }));
+      TL.toast('Twilio connected');
+    }));
+    $('#psRecheck')?.addEventListener('click', act(async () => { await after(api('/admin/live/recheck', { method: 'POST', body: {} })); TL.toast('Checked'); }));
+    $('#psImport')?.addEventListener('click', act(async () => {
+      const r = await after(api('/admin/live/import', { method: 'POST', body: {} }));
+      TL.toast(r.added ? `Imported ${r.added} number(s). Find them under Numbers.` : `No new numbers (your Twilio account has ${r.total}).`);
+    }));
+    $('#psUrl')?.addEventListener('click', act(async () => {
+      const url = prompt('Your own public https address (for example from Render). Leave empty to use the built-in tunnel.', st.customUrl || '');
+      if (url === null) return;
+      await after(api('/admin/live/public-url', { method: 'POST', body: { url } }));
+    }));
+    $('#psDisconnect')?.addEventListener('click', act(async () => {
+      if (!confirm('Disconnect Twilio and go back to test mode? Your numbers stay in your Twilio account (and keep costing money) until you release them.')) return;
+      await after(api('/admin/live/disconnect', { method: 'POST', body: {} }));
+    }));
+    $('#psClear')?.addEventListener('click', act(async () => {
+      if (!confirm('Remove all simulated numbers, their test texts and calls, and the demo client? Your real data is not touched.')) return;
+      await after(api('/admin/live/clear-test-data', { method: 'POST', body: {} }));
+      TL.toast('Test data removed');
+    }));
+    // Keep the tunnel status fresh while it starts up.
+    if (st.live && !st.customUrl && st.tunnel?.status !== 'on' && location.hash === '#settings') setTimeout(renderPhoneService, 3000);
+  }
+
   async function renderSettings() {
     settings = await api('/admin/settings');
     const s = settings;
-    page.innerHTML = `<h1>Settings</h1><p class="lead">Branding and the prices your clients pay.</p>
+    page.innerHTML = `<h1>Settings</h1><p class="lead">Your phone service, branding and the prices your clients pay.</p>
+      <div class="panel" id="phoneService" style="padding:18px;max-width:640px"><p class="muted">Loading…</p></div>
       <div class="panel" style="padding:18px;max-width:640px">
         <div class="grid2">
           <label class="f">Business name (shown in the phone app)<input id="sName" value="${esc(s.business_name)}"></label>
@@ -278,6 +362,7 @@
     showUpd(updateInfo || await checkUpdate());
     $('#updCheck').addEventListener('click', act(async () => { showUpd(await checkUpdate()); }));
     $('#updInstall').addEventListener('click', installUpdate);
+    renderPhoneService().catch((e) => { $('#phoneService').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
     $('#sSave').addEventListener('click', act(async () => {
       settings = await api('/admin/settings', { method: 'PUT', body: {
         business_name: $('#sName').value.trim() || 'TrickLine', currency: $('#sCur').value,

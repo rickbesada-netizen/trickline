@@ -53,16 +53,15 @@ const express = require('express');
 const { db } = require('./db');
 const auth = require('./auth');
 const core = require('./core');
-const { createMockProvider } = require('./providers/mock');
-const { createTwilioProvider } = require('./providers/twilio');
+const live = require('./live');
 
 const FIXED_PORT = Boolean(process.env.PORT);
 let PORT = +process.env.PORT || 3000;
-let PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
-const useTwilio = process.env.PROVIDER === 'twilio' && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN;
-const provider = useTwilio
-  ? createTwilioProvider({ publicUrl: PUBLIC_URL })
-  : createMockProvider({ onInboundSms: core.recordInboundSms });
+let PUBLIC_URL = `http://localhost:${PORT}`; // where you open TrickLine on this PC
+// Test mode or your Twilio account, depending on Settings → Phone service. Switches without a restart.
+const START_PORT = PORT;
+live.init(PORT);
+const provider = live.provider;
 
 // ---------- first-run setup ----------
 function bootstrap() {
@@ -76,7 +75,10 @@ function bootstrap() {
     console.log(`\n  Admin account created: ${email}\n`);
   }
   // Demo data so mock mode has something to click on.
-  if (provider.name === 'mock' && process.env.SEED_DEMO !== '0' && !db.prepare("SELECT 1 FROM users WHERE role='client'").get()) {
+  const { getConfig, setConfig } = require('./db');
+  if (provider.name === 'mock' && process.env.SEED_DEMO !== '0' && !getConfig().demo_seeded
+      && !db.prepare("SELECT 1 FROM users WHERE role='client'").get()) {
+    setConfig({ demo_seeded: '1' }); // only ever once, so removing it in Settings sticks
     const info = db.prepare("INSERT INTO users(email,name,company,password_hash,role,verified) VALUES (?,?,?,?, 'client',1)")
       .run('demo@trickline.local', 'Demo Client', 'Demo Pty Ltd', auth.hashPassword('demo12345'));
     const n = db.prepare(`INSERT INTO numbers(e164,country,locality,type,provider,provider_sid,cost_monthly_cents,price_monthly_cents)
@@ -101,10 +103,27 @@ app.use('/webhooks', require('./routes/webhooks')(provider));
 app.use('/api', express.json({ limit: '100kb' }), auth.loadUser, auth.requireJson);
 
 // ---------- first-run setup & sign-up ----------
+// True only for requests made on this PC itself, not ones arriving through the tunnel or a proxy.
 const isLocal = (req) => {
   const ip = String(req.socket.remoteAddress || '');
-  return !req.headers['x-forwarded-for'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+  const h = req.headers;
+  return !h['x-forwarded-for'] && !h['cf-connecting-ip'] && !h['cf-ray'] && !h.forwarded
+    && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
 };
+
+// Slow down password guessing now that TrickLine can be reached from the internet.
+const attempts = new Map();
+function tooManyAttempts(req) {
+  const key = String(req.headers['cf-connecting-ip'] || req.ip || '');
+  const now = Date.now();
+  const list = (attempts.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+  attempts.set(key, list);
+  return list.length >= 10;
+}
+function noteFailedAttempt(req) {
+  const key = String(req.headers['cf-connecting-ip'] || req.ip || '');
+  attempts.set(key, [...(attempts.get(key) || []), Date.now()]);
+}
 // Setup is offered on this computer only, while there's no admin yet, or the admin has never signed in.
 function setupTarget() {
   if (process.env.ADMIN_PASSWORD) return null; // admin is configured in .env, no setup needed
@@ -152,8 +171,12 @@ app.post('/api/signup', (req, res) => {
 
 app.post('/api/login', (req, res) => {
   const { email, password } = req.body || {};
+  if (tooManyAttempts(req)) return res.status(429).json({ error: 'Too many wrong passwords. Wait 15 minutes and try again.' });
   const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase().trim());
-  if (!u || !auth.checkPassword(String(password || ''), u.password_hash)) return res.status(401).json({ error: 'Wrong email or password' });
+  if (!u || !auth.checkPassword(String(password || ''), u.password_hash)) {
+    noteFailedAttempt(req);
+    return res.status(401).json({ error: 'Wrong email or password' });
+  }
   if (u.suspended) return res.status(403).json({ error: 'This account is suspended' });
   signIn(req, res, u.id, u.role);
 });
@@ -208,7 +231,8 @@ function start(port, triesLeft) {
   const server = app.listen(port);
   server.once('listening', () => {
     PORT = port;
-    if (!process.env.PUBLIC_URL) PUBLIC_URL = `http://localhost:${port}`;
+    PUBLIC_URL = `http://localhost:${port}`;
+    if (port !== START_PORT) live.setPort(port); // the tunnel must point at the port we actually got
     console.log(`  TrickLine ${updater.CURRENT} running on ${PUBLIC_URL}  (provider: ${provider.name})`);
     console.log(`  Phone app: ${PUBLIC_URL}/phone   Admin: ${PUBLIC_URL}/admin\n`);
     if (IS_APP) {

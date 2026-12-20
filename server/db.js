@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS ledger (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Provider keys and other private config. Never sent to the browser.
+CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
 // Migrations for databases created by older versions.
@@ -106,10 +108,23 @@ function setSetting(key, value) {
     .run(key, String(value));
 }
 
+function getConfig() {
+  const out = {};
+  for (const r of db.prepare('SELECT key,value FROM config').all()) out[r.key] = r.value;
+  return out;
+}
+function setConfig(values) {
+  const up = db.prepare('INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  const del = db.prepare('DELETE FROM config WHERE key=?');
+  for (const [k, v] of Object.entries(values)) {
+    if (v === null || v === undefined || v === '') del.run(k); else up.run(k, String(v));
+  }
+}
+
 function tx(fn) {
   db.exec('BEGIN');
   try { const r = fn(); db.exec('COMMIT'); return r; }
   catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
-module.exports = { db, getSettings, setSetting, tx };
+module.exports = { db, getSettings, setSetting, getConfig, setConfig, tx };

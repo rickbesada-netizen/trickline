@@ -98,7 +98,7 @@ module.exports = function clientRoutes(provider) {
     const { e164, country = 'AU', type = 'mobile', locality } = req.body || {};
     if (!/^\+\d{6,15}$/.test(e164 || '')) throw core.httpError(400, 'Invalid number');
     if (db.prepare("SELECT 1 FROM numbers WHERE e164=? AND status!='released'").get(e164)) throw core.httpError(409, 'That number was just taken');
-    const { sid } = await provider.buy(e164);
+    const { sid } = await provider.buy(e164, country);
     db.prepare("DELETE FROM numbers WHERE e164=? AND status='released'").run(e164);
     const info = db.prepare(`INSERT INTO numbers(e164,country,locality,type,provider,provider_sid,price_monthly_cents)
       VALUES (?,?,?,?,?,?,?)`).run(e164, country, locality || null, type, provider.name, sid, +s.default_price_monthly_cents);
