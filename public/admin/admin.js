@@ -127,8 +127,21 @@
         const q = new URLSearchParams({ country: $('#bCountry').value, type: $('#bType').value, areaCode: $('#bArea').value, contains: $('#bContains').value });
         $('#bResults').innerHTML = '<p class="muted">Searching…</p>';
         const list = await api('/admin/numbers/search?' + q);
-        $('#bResults').innerHTML = list.length ? `<table>${list.map((n, i) => `<tr><td><b>${esc(fmt(n.e164))}</b><div class="muted">${esc(n.locality || '')}</div></td>
-          <td class="muted">${n.costMonthlyCents != null ? money(n.costMonthlyCents) + '/mo' : ''}</td>
+        // What the phone company charges you each month, in its currency and (roughly) in yours.
+        const usd = (c) => (c / 100).toFixed(2);
+        const costText = (n) => {
+          if (n.providerCostCents == null) return n.costMonthlyCents != null ? money(n.costMonthlyCents) + '/mo' : 'price not available';
+          const theirs = (n.providerCurrency === 'USD' ? 'US$' : n.providerCurrency + ' ') + usd(n.providerCostCents) + '/mo';
+          return n.providerCurrency === settings.currency || n.costMonthlyCents == null ? theirs : `${theirs} (about ${money(n.costMonthlyCents)})`;
+        };
+        const first = list[0];
+        const price = toCents($('#bPrice').value);
+        const summary = first && first.costMonthlyCents != null
+          ? `<p class="muted" style="margin:0 0 8px">Each number costs you <b>${esc(costText(first))}</b>${overview.provider === 'mock' ? ' (pretend price, test mode)' : ' from Twilio'}, plus texts and calls.
+             ${price ? ` You charge ${money(price)}, so you make about <b>${money(price - first.costMonthlyCents)}</b> a month per number.` : ''}</p>`
+          : (first && overview.provider !== 'mock' ? '<p class="muted" style="margin:0 0 8px">Twilio didn\'t send a price this time. You can see it in the Twilio Console under Phone Numbers, then Buy a number.</p>' : '');
+        $('#bResults').innerHTML = list.length ? summary + `<table>${list.map((n, i) => `<tr><td><b>${esc(fmt(n.e164))}</b><div class="muted">${esc(n.locality || '')}</div></td>
+          <td class="muted">${esc(costText(n))}</td>
           <td style="text-align:right"><button class="btn sm primary" data-i="${i}">Buy</button></td></tr>`).join('')}</table>`
           : '<p class="muted">Nothing available with those filters.</p>';
         $('#bResults').querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', act(async () => {

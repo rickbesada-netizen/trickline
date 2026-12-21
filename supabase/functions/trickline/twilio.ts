@@ -16,6 +16,7 @@ export const WEBHOOKS = {
 
 const API = "https://api.twilio.com/2010-04-01";
 const NUMBERS_API = "https://numbers.twilio.com/v2";
+const PRICING_API = "https://pricing.twilio.com/v1";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -64,16 +65,60 @@ async function call(cfg: TwilioCfg, method: string, url: string, params?: Record
 }
 const acct = (cfg: TwilioCfg) => `${API}/Accounts/${cfg.accountSid}`;
 
-export async function searchAvailable(cfg: TwilioCfg, o: { country?: string; type?: string; areaCode?: string; contains?: string; limit?: number }) {
+// What Twilio charges per month for a number of this country and type. Twilio's number search
+// doesn't include prices, so they come from its pricing service (cached for a few hours).
+const cache = new Map<string, { at: number; value: any }>();
+async function cached<T>(key: string, hours: number, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < hours * 3600_000) return hit.value;
+  const value = await load();
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+export async function numberPrice(cfg: TwilioCfg, country: string, type: string): Promise<{ cents: number; currency: string } | null> {
+  try {
+    const d = await cached(`price:${cfg.accountSid}:${country}`, 6, () => call(cfg, "GET", `${PRICING_API}/PhoneNumbers/Countries/${country}`));
+    const want = type === "local" ? "local" : "mobile";
+    const row = (d.phone_number_prices || []).find((p: any) => String(p.number_type).toLowerCase() === want);
+    const amount = row ? Number(row.current_price ?? row.base_price) : NaN;
+    if (!Number.isFinite(amount)) return null;
+    return { cents: Math.round(amount * 100), currency: String(d.price_unit || "USD").toUpperCase() };
+  } catch {
+    return null; // prices are a nice extra; searching still works without them
+  }
+}
+// Rough exchange rate (European Central Bank figures via frankfurter.app), so costs can show in your currency.
+async function rate(from: string, to: string): Promise<number | null> {
+  if (from === to) return 1;
+  try {
+    return await cached(`fx:${from}:${to}`, 12, async () => {
+      const r = await fetch(`https://api.frankfurter.app/latest?from=${from}&to=${to}`, { signal: AbortSignal.timeout(5000) });
+      const v = Number((await r.json()).rates?.[to]);
+      if (!r.ok || !Number.isFinite(v)) throw new Error("no rate");
+      return v;
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function searchAvailable(cfg: TwilioCfg, o: { country?: string; type?: string; areaCode?: string; contains?: string; limit?: number; currency?: string }) {
   const country = (o.country || "AU").toUpperCase();
   const kind = o.type === "local" ? "Local" : "Mobile";
-  const d = await call(cfg, "GET", `${acct(cfg)}/AvailablePhoneNumbers/${country}/${kind}.json`, {
-    PageSize: String(o.limit || 12), AreaCode: o.areaCode || undefined, Contains: o.contains || undefined,
-    VoiceEnabled: "true", SmsEnabled: kind === "Mobile" ? "true" : undefined,
-  });
+  const [d, price] = await Promise.all([
+    call(cfg, "GET", `${acct(cfg)}/AvailablePhoneNumbers/${country}/${kind}.json`, {
+      PageSize: String(o.limit || 12), AreaCode: o.areaCode || undefined, Contains: o.contains || undefined,
+      VoiceEnabled: "true", SmsEnabled: kind === "Mobile" ? "true" : undefined,
+    }),
+    numberPrice(cfg, country, o.type || "mobile"),
+  ]);
+  const local = (o.currency || "AUD").toUpperCase();
+  const fx = price ? await rate(price.currency, local) : null;
   return (d.available_phone_numbers || []).map((n: any) => ({
     e164: n.phone_number, country, type: o.type === "local" ? "local" : "mobile",
-    locality: n.locality || n.region || (kind === "Mobile" ? "Mobile" : ""), costMonthlyCents: null,
+    locality: n.locality || n.region || (kind === "Mobile" ? "Mobile" : ""),
+    providerCostCents: price?.cents ?? null, providerCurrency: price?.currency ?? null,
+    costMonthlyCents: price && fx ? Math.round(price.cents * fx) : null,   // roughly, in your currency
   }));
 }
 

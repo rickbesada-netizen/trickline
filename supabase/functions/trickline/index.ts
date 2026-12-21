@@ -393,7 +393,7 @@ admin.get("/numbers/search", async (c) => {
   const q = c.req.query();
   const o = { country: q.country || "AU", type: q.type || "mobile", areaCode: q.areaCode, contains: q.contains };
   const cfg = await twCfg();
-  return c.json(cfg ? await tw.searchAvailable(cfg, o) : mock.searchAvailable(o));
+  return c.json(cfg ? await tw.searchAvailable(cfg, { ...o, currency: (await getSettings()).currency }) : mock.searchAvailable(o));
 });
 admin.post("/numbers/buy", async (c) => {
   const b = await body(c);
