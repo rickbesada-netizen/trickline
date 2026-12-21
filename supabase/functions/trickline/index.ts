@@ -282,11 +282,16 @@ app.post("/api/setup", async (c) => {
   const [a] = await sql`SELECT 1 FROM tl.users WHERE role='admin' LIMIT 1`;
   if (a) throw err(403, "Setup is already done. Sign in instead.");
   const b = await body(c);
-  const code = Deno.env.get("SETUP_CODE") || "";
-  if (!code || String(b.setupCode || "").trim() !== code) throw err(403, "That setup code isn't right.");
+  // The code is a function secret (SETUP_CODE) or stored once in tl.config; it's deleted after use.
+  const code = Deno.env.get("SETUP_CODE") || (await getConfig()).setup_code || "";
+  const given = String(b.setupCode || "").trim().toUpperCase();
+  if (!code || given.length !== code.length || !timingSafeEqual(Buffer.from(given), Buffer.from(code.toUpperCase()))) {
+    throw err(403, "That setup code isn't right.");
+  }
   const { name, email, password } = validateAccount(b);
   const [u] = await sql`INSERT INTO tl.users(email, name, password_hash, role, verified)
     VALUES (${email}, ${name}, ${hashPassword(password)}, 'admin', true) RETURNING id`;
+  await setConfig({ setup_code: "" });
   return signIn(c, u.id, "admin");
 });
 app.post("/api/signup", async (c) => {
