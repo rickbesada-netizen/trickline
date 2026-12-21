@@ -330,11 +330,39 @@
     if (st.live && !st.hosted && !st.customUrl && st.tunnel?.status !== 'on' && location.hash === '#settings') setTimeout(renderPhoneService, 3000);
   }
 
+  // ---------- Trickster link ----------
+  async function renderExtLink(newKey) {
+    const box = $('#extLink'); if (!box) return;
+    const st = await api('/admin/ext-key');
+    box.innerHTML = `<h3 style="margin:0 0 6px;font-size:15px">Trickster link ${st.set ? '<span class="pill ok">On</span>' : ''}</h3>
+      <p class="muted" style="margin:0 0 12px">Lets Trickster show each profile's number and the codes it receives. In Trickster, open <b>TrickLine</b>, then paste this website's address and the key.</p>
+      ${newKey ? `<div class="note" style="margin-bottom:12px"><b>Your key (copy it now, it's only shown once):</b>
+        <div class="mono" style="margin:8px 0;word-break:break-all;font-size:15px">${esc(newKey)}</div>
+        <div class="muted" style="margin-bottom:8px">Website address: <span class="mono">${esc(location.origin)}</span></div>
+        <button class="btn sm" id="extCopy">Copy key</button></div>` : ''}
+      <div class="actions">
+        <button class="btn ${st.set ? '' : 'primary'}" id="extMake">${st.set ? 'Make a new key' : 'Make a key'}</button>
+        ${st.set ? '<button class="btn danger" id="extOff">Turn off</button>' : ''}
+      </div>`;
+    $('#extCopy')?.addEventListener('click', () => navigator.clipboard.writeText(newKey).then(() => TL.toast('Key copied'), () => TL.toast('Select the key and copy it', 'error')));
+    $('#extMake').addEventListener('click', act(async () => {
+      if (st.set && !confirm('Make a new key? The old one stops working, so you\'ll need to paste the new one into Trickster.')) return;
+      const r = await api('/admin/ext-key', { method: 'POST', body: {} });
+      await renderExtLink(r.key);
+    }));
+    $('#extOff')?.addEventListener('click', act(async () => {
+      if (!confirm('Turn off the Trickster link? Trickster will stop showing texts until you make a new key.')) return;
+      await api('/admin/ext-key', { method: 'DELETE' });
+      await renderExtLink();
+    }));
+  }
+
   async function renderSettings() {
     settings = await api('/admin/settings');
     const s = settings;
     page.innerHTML = `<h1>Settings</h1><p class="lead">Your phone service, branding and the prices your clients pay.</p>
       <div class="panel" id="phoneService" style="padding:18px;max-width:640px"><p class="muted">Loading…</p></div>
+      <div class="panel" id="extLink" style="padding:18px;max-width:640px"><p class="muted">Loading…</p></div>
       <div class="panel" style="padding:18px;max-width:640px">
         <div class="grid2">
           <label class="f">Business name (shown in the phone app)<input id="sName" value="${esc(s.business_name)}"></label>
@@ -351,6 +379,7 @@
 `;
 
     renderPhoneService().catch((e) => { $('#phoneService').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+    renderExtLink().catch((e) => { $('#extLink').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
     $('#sSave').addEventListener('click', act(async () => {
       settings = await api('/admin/settings', { method: 'PUT', body: {
         business_name: $('#sName').value.trim() || 'TrickLine', currency: $('#sCur').value,

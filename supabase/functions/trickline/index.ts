@@ -3,7 +3,7 @@
 import { Hono, type Context } from "npm:hono@4.6.14";
 import { getCookie } from "npm:hono@4.6.14/cookie";
 import postgres from "npm:postgres@3.4.5";
-import { scryptSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { scryptSync, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import * as tw from "./twilio.ts";
 import { HttpError } from "./twilio.ts";
@@ -552,7 +552,64 @@ admin.post("/live/clear-test-data", async (c) => {
   const demo = await sql`DELETE FROM tl.users WHERE email='demo@trickline.local' AND role='client' RETURNING id`;
   return c.json({ numbers: r.n, demoClient: demo.length > 0 });
 });
+// ----- Trickster link: a key that lets the Trickster apps read your numbers and the texts they receive
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+admin.get("/ext-key", async (c) => c.json({ set: !!(await getConfig()).ext_key_hash }));
+admin.post("/ext-key", async (c) => {
+  const key = "tlk_" + randomBytes(24).toString("base64url");
+  await setConfig({ ext_key_hash: sha256(key) });
+  return c.json({ key }); // shown once; only its fingerprint is kept
+});
+admin.delete("/ext-key", async (c) => { await setConfig({ ext_key_hash: "" }); return c.json({ ok: true }); });
 app.route("/api/admin", admin);
+
+// ================================================================ Trickster link (key in the Authorization header)
+const ext = new Hono<Env>();
+ext.use("*", async (c, next) => {
+  const ip = "ext:" + clientIp(c);
+  const [f] = await sql`SELECT COUNT(*)::int AS n FROM tl.login_failures WHERE ip=${ip} AND at > now() - interval '15 minutes'`;
+  if (f.n >= 20) return c.json({ error: "Too many wrong keys. Wait 15 minutes." }, 429);
+  const key = (c.req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const want = (await getConfig()).ext_key_hash || "";
+  const ok = !!want && !!key && timingSafeEqual(Buffer.from(sha256(key)), Buffer.from(want));
+  if (!ok) {
+    await sql`INSERT INTO tl.login_failures(ip) VALUES (${ip})`;
+    return c.json({ error: want ? "That TrickLine key isn't right. Make a new one in TrickLine: Settings, Trickster link." : "No Trickster link key yet. Make one in TrickLine: Settings, Trickster link." }, 401);
+  }
+  await next();
+});
+ext.get("/ping", async (c) => {
+  const s = await getSettings();
+  return c.json({ ok: true, business: s.business_name, provider: await providerName() });
+});
+ext.get("/numbers", async (c) => c.json(await sql`SELECT n.e164, n.label, n.country, n.type, n.status, n.provider,
+    u.name AS client_name,
+    (SELECT MAX(m.created_at) FROM tl.messages m WHERE m.number_id=n.id AND m.direction='in') AS last_text_at
+  FROM tl.numbers n LEFT JOIN tl.users u ON u.id=n.client_id WHERE n.status!='released' ORDER BY n.e164`));
+// Texts your numbers received, newest first. ?number=+614... for one number; ?after=ID for only newer ones.
+ext.get("/messages", async (c) => {
+  const q = c.req.query();
+  const after = Math.max(0, +(q.after || 0) || 0);
+  const limit = Math.min(100, Math.max(1, +(q.limit || 30) || 30));
+  const number = String(q.number || "").trim();
+  if (number && !/^\+\d{6,15}$/.test(number)) throw err(400, "Use the number in +61… form");
+  const rows = number
+    ? await sql`SELECT m.id, n.e164 AS number, m.peer AS sender, m.body, m.created_at FROM tl.messages m JOIN tl.numbers n ON n.id=m.number_id
+        WHERE n.e164=${number} AND n.status!='released' AND m.direction='in' AND m.id > ${after} ORDER BY m.id DESC LIMIT ${limit}`
+    : await sql`SELECT m.id, n.e164 AS number, m.peer AS sender, m.body, m.created_at FROM tl.messages m JOIN tl.numbers n ON n.id=m.number_id
+        WHERE n.status!='released' AND m.direction='in' AND m.id > ${after} ORDER BY m.id DESC LIMIT ${limit}`;
+  return c.json(rows);
+});
+// Trickster names the number after the profile it's linked to, so you can see it in TrickLine too.
+ext.post("/label", async (c) => {
+  const b = await body(c);
+  const e164 = String(b.number || "");
+  const label = String(b.label ?? "").trim().slice(0, 80);
+  const rows = await sql`UPDATE tl.numbers SET label=${label || null} WHERE e164=${e164} AND status!='released' RETURNING e164`;
+  if (!rows.length) throw err(404, "That number isn't in TrickLine");
+  return c.json({ ok: true });
+});
+app.route("/api/ext", ext);
 
 // ================================================================ client (phone app)
 const client = new Hono<Env>();
