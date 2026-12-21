@@ -276,8 +276,8 @@
       return `<h3 style="margin:0 0 6px;font-size:15px">Phone service</h3>
         <p class="muted" style="margin:0 0 14px">You're in <b>test mode</b>. Connect your Twilio account to buy real numbers and make real calls and texts.
         Find both keys on the home page of the <a href="https://console.twilio.com" target="_blank" rel="noopener" style="color:var(--accent)">Twilio Console</a>, under <b>Account Info</b>.</p>
-        <div class="grid2"><label class="f">Account SID<input id="psSid" placeholder="AC…" autocomplete="off" spellcheck="false"></label>
-        <label class="f">Auth Token<input id="psToken" type="password" placeholder="32 characters" autocomplete="off"></label></div>
+        <div class="grid2"><label class="f">Account SID<input id="psSid" name="twilio-account-sid" placeholder="AC…" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false"></label>
+        <label class="f">Auth Token<input id="psToken" name="twilio-auth-token" type="text" class="masked" placeholder="32 characters" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false"></label></div>
         <button class="btn primary" id="psConnect">Connect Twilio</button>${testNote}`;
     }
     return `<h3 style="margin:0 0 6px;font-size:15px">Phone service ${pill(true, 'Live')}</h3>
@@ -303,8 +303,20 @@
     showMode(st.provider);
     const after = async (p) => { const r = await p; await renderPhoneService(); return r; };
     $('#psConnect')?.addEventListener('click', act(async () => {
-      $('#psConnect').textContent = 'Connecting…';
-      await after(api('/admin/live/connect', { method: 'POST', body: { accountSid: $('#psSid').value, authToken: $('#psToken').value } }));
+      const sid = $('#psSid').value.trim();
+      if (!/^AC[0-9a-f]{32}$/i.test(sid)) {
+        $('#psSid').focus();
+        throw new Error(sid.includes('@') ? 'Your browser filled in your email there. Clear it and paste the Account SID (it starts with AC).'
+          : 'The Account SID starts with AC and is 34 characters long. Copy it from the Twilio Console home page.');
+      }
+      const btn = $('#psConnect'), label = btn.textContent;
+      btn.textContent = 'Connecting…';
+      try {
+        await after(api('/admin/live/connect', { method: 'POST', body: { accountSid: sid, authToken: $('#psToken').value.trim() } }));
+      } catch (e) {
+        if (document.contains(btn)) btn.textContent = label;   // don't leave it stuck on "Connecting…"
+        throw e;
+      }
       TL.toast('Twilio connected');
     }));
     $('#psRecheck')?.addEventListener('click', act(async () => { await after(api('/admin/live/recheck', { method: 'POST', body: {} })); TL.toast('Checked'); }));
